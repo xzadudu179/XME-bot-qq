@@ -22,8 +22,15 @@ async def _(session: CommandSession, _: User, check_is_invalid, count_tick):
     arg = session.current_arg.strip()
     at_id = session.event.user_id
     prefix = ""
-    members = [s["user_id"] for s in await session.bot.get_group_member_list(group_id=group_id)]
-    # print(members)
+    # 群成员列表只在需要生成/更换配对时拉取，同一次指令内复用，避免白拉一次重接口
+    members_cache: list[int] | None = None
+
+    async def get_members():
+        nonlocal members_cache
+        if members_cache is None:
+            members_cache = [s["user_id"] for s in await session.bot.get_group_member_list(group_id=group_id)]
+        return members_cache
+
     wife_id = "NO_WIFE"
     at_name = "你"
 
@@ -33,15 +40,15 @@ async def _(session: CommandSession, _: User, check_is_invalid, count_tick):
         at_id = at_target
         at_name = await get_group_member_name(group_id, at_id, card=True)
         at_name += f" ({at_id}) "
-        wife_id: int | str = get_wife_id(group_id, at_id, members, False)
+        wife_id: int | str = await get_wife_id(group_id, at_id, get_members, False)
     # 更换老婆
     elif arg.startswith(("change", "ch", "更换", "换")):
         if check_is_invalid():
             return await send_session_msg(session, get_message("plugins", w.__plugin_name__, "cannot_change_wife"))
-        wife_id: int | str = get_wife_id(group_id, at_id, members, False)
+        wife_id: int | str = await get_wife_id(group_id, at_id, get_members, False)
         if wife_id == "CANT_GEN":
             return await send_session_msg(session, get_message("plugins", w.__plugin_name__, "no_wife_yet", name=at_name))
-        wife_id = change_wife_id(group_id, at_id, members)
+        wife_id = await change_wife_id(group_id, at_id, get_members)
         # 无法更换
         if wife_id is None:
             return await send_session_msg(session, get_message("plugins", w.__plugin_name__, "no_more_wife", name=at_name))
@@ -51,7 +58,7 @@ async def _(session: CommandSession, _: User, check_is_invalid, count_tick):
     else:
         if arg.startswith("@"):
             prefix = get_message("plugins", w.__plugin_name__, "no_at_hint")
-        wife_id: int | str = get_wife_id(group_id, at_id, members)
+        wife_id: int | str = await get_wife_id(group_id, at_id, get_members)
         debug_msg(at_id, session.self_id, group_id)
     if at_id == session.self_id:
         at_name = "我"

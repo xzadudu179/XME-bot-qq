@@ -174,8 +174,6 @@ def handle_sigint(signum, frame):
     sessions = _read_active_sessions()
     active = sum(sessions.values())
     if active > 0 and time.time() >= _confirm_deadline:
-        # 有会话运行（AI 对话 / 指令处理）：第一次中断只提示，窗口期内再次中断才真正退出
-        # （不阻塞信号处理器：靠"窗口期内二次确认"机制，而非 input/sleep）
         _confirm_deadline = time.time() + _CONFIRM_WINDOW_SECS
         logger.warning(
             f"检测到 {active} 个运行中的会话（{_format_sessions(sessions)}），现在退出会打断它们"
@@ -196,9 +194,6 @@ if os.name == "nt":
 if __name__ == "__main__":
     logger = setup_logger()
     logger.info(f"BOT 数据已备份至 {backup_data_dir()}")
-    # 重启退避：启动阶段连续崩溃（配置错/端口占用等）时固定 5s 重启会形成
-    # 重启风暴刷爆日志；连续异常退出按 5→10→…→300s 递增，子进程稳定运行
-    # STABLE_SECS 后计数复位
     BASE_DELAY = 5
     MAX_DELAY = 300
     STABLE_SECS = 1800

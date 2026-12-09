@@ -61,19 +61,32 @@ def find_pair_value(pairs, target):
             return a
     return None
 
-def get_wife_id(group_id, user_id, group_members, can_gen=True):
+async def get_wife_id(group_id, user_id, get_members, can_gen=True):
+    """查询用户的今日老婆；没有配对且 can_gen 为真时拉成员列表生成新配对。
+
+    get_members 是异步的成员 id 获取函数，只在确实需要生成配对时调用，
+    查看已有配对时不会白拉一次全群成员列表。
+
+    Args:
+        group_id (str): 群号
+        user_id (int): 用户 id
+        get_members: 异步函数，返回群成员 id 列表
+        can_gen (bool, optional): 没有配对时是否生成. Defaults to True.
+
+    Returns:
+        int | str: 对方 id，或 "NO_WIFE" / "CANT_GEN"
+    """
     w_info: dict = group_init(group_id)
     group_wife_info = w_info[group_id]
     ms = group_wife_info["members"]
     wife_id = find_pair_value(ms, user_id)
-    print(group_id, user_id, can_gen)
     if wife_id == user_id:
         return "NO_WIFE"
     if wife_id is not None:
         return wife_id
     if not can_gen:
         return "CANT_GEN"
-    new_ms, wife_id = add_random_pair(ms, group_members, user_id)
+    new_ms, wife_id = add_random_pair(ms, await get_members(), user_id)
     if new_ms is not None:
         with open("./data/wife.json", 'w', encoding='utf-8') as file:
             group_wife_info["members"] = new_ms
@@ -114,12 +127,16 @@ def change_wife(
     return new_wife
 
 
-def change_wife_id(group_id, user_id, group_members):
+async def change_wife_id(group_id, user_id, get_members):
+    """给用户更换老婆并落盘，返回新老婆 id；没有可换对象时返回 None。
+
+    get_members 是异步的成员 id 获取函数，只在需要换人时调用。
+    """
     w_info = group_init(group_id)
     group_wife_info = w_info[group_id]
     ms = group_wife_info["members"]
 
-    new_wife = change_wife(ms, group_members, user_id)
+    new_wife = change_wife(ms, await get_members(), user_id)
     if new_wife is None:
         return None
 

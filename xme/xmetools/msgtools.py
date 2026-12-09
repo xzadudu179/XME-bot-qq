@@ -56,7 +56,7 @@ async def analyze_risk(results, bot, event: Event, risk_send_to_superusers = Fal
         logger.info(f"分析完成，risk: {risk} {level.get(risk, '风险性未知')} risktype:{risk_type}")
         warning_text = f"{await get_stranger_name(event.user_id)} 在群 {await get_group_name(event.group_id)}要发送的消息识别的内容可能有风险。risktype:{risk_type}"
         if session is not None:
-            warning_text = f"{await get_stranger_name(session.event.user_id)} 在群 {await get_group_name(session.event.group_id)}发送的参数为 \"{session.current_arg_text.strip()}\"\n 相关消息识别的内容可能有风险。risktype:{risk_type}"
+            warning_text = f"{await get_stranger_name(session.event.user_id)} 在群 {await get_group_name(session.event.group_id)}发送的参数为 \"{session.current_arg_text.strip()}\"\n 相关消息识别的内容{level.get(risk, '风险性未知')}。risktype:{risk_type}"
         risk_text = f"{await get_stranger_name(event.user_id)} 在群 {await get_group_name(event.group_id)}调用的指令{level.get(risk, '风险性未知')}。risktype:{risk_type}"
         match risk:
             case "PASS":
@@ -67,9 +67,10 @@ async def analyze_risk(results, bot, event: Event, risk_send_to_superusers = Fal
                     await send_to_superusers(bot, warning_text)
                 return {"result": strictness > 2, "reason": f""}
             case "BLOCK":
-                logger.warning(risk_text)
+                # logger.warning(risk_text)
+                logger.warning(warning_text)
                 if risk_send_to_superusers:
-                    await send_to_superusers(bot, risk_text)
+                    await send_to_superusers(bot, warning_text)
                 return {"result": strictness > 3, "reason": "可能有违规内容"}
             case "REJECT":
                 logger.warning(risk_text)
@@ -751,11 +752,11 @@ async def send_event_msg(bot: NoneBot, event: Event, message, at=True, reply=Fal
     debug_prefix = "" if not debug else "[DEBUG] "
     msg_id = await bot.send(event, debug_prefix + message, at_sender=at, **kwargs)
     add_to_open_cmd_msgs(event.message_id, msg_id)
-    from xme.plugins.commands.xme_user.classes.user import User
-    u: User = User.load(event.user_id)
-    if u is None:
-        return
-    u.record_call()
+    # from xme.plugins.commands.xme_user.classes.user import User
+    # u: User = User.load(event.user_id)
+    # if u is None:
+    #     return
+    # u.record_call()
 
 async def msg_preprocesser(session: BaseSession, message: Message, send_time=-1):
     funcs = {
@@ -836,9 +837,6 @@ async def send_session_msg(session: BaseSession, message: Message, at=True, line
     if msg[-1] in ["\n", "\r"]:
         msg = msg[:-1]
     tip_suffix = build_tip_suffix(msg, session, tips_percent) if tips else ""
-    msg_dict = {
-        "sender": await session.bot.api.get_group_member_info(group_id=session.event.group_id, user_id=session.self_id) if session.event.group_id else await session.bot.api.get_stranger_info(user_id=session.self_id)
-    }
     send_msg = debug_prefix + ("\n" if msg[0] != "\n" and at and linebreak and session.event.group_id is not None else "") + msg + tip_suffix
     # 太长的消息用聊天记录发送（群聊 1200、私聊 3000；聊天记录内单条消息最多 5000 字）
     fold_len = GROUP_MSG_FOLD_LEN if session.event.group_id is not None else PRIVATE_MSG_FOLD_LEN
@@ -849,6 +847,10 @@ async def send_session_msg(session: BaseSession, message: Message, at=True, line
                 group_id=session.event.group_id,
                 default="未知用户"
             )
+            # 发送者信息只有折叠成聊天记录时才需要，避免普通回复每条都多一次 API 调用
+            msg_dict = {
+                "sender": await session.bot.api.get_group_member_info(group_id=session.event.group_id, user_id=session.self_id) if session.event.group_id else await session.bot.api.get_stranger_info(user_id=session.self_id)
+            }
             return await send_forward_msg(
                 session.bot,
                 session.event,
@@ -865,10 +867,10 @@ async def send_session_msg(session: BaseSession, message: Message, at=True, line
         return
     msg_id = await session.send(send_msg, at_sender=at, **kwargs)
     add_to_open_cmd_msgs(session.event.message_id, msg_id)
-    from xme.plugins.commands.xme_user.classes.user import User
-    u: User = User.load(session.event.user_id)
-    if u is None:
-        return
+    # from xme.plugins.commands.xme_user.classes.user import User
+    # u: User = User.load(session.event.user_id)
+    # if u is None:
+    #     return
 
 async def send_to_user(bot: NoneBot, user_id: int, message, raise_exception=False):
     """给单个用户发私聊消息。

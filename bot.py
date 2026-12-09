@@ -8,6 +8,10 @@
 
 #TODO Docker 更换datas位置
 
+import os
+# 防止线程问题 使用 Agg 而不是 tkagg
+os.environ.setdefault("MPLBACKEND", "Agg")
+
 import nonebot
 from os import path
 from xme.xmetools import colortools as c
@@ -15,7 +19,6 @@ from xme.xmetools import colortools as c
 # from xme.xmetools import jsontools
 # from xme.plugins.commands.xme_user.classes.user import User, try_load
 import random
-import os
 # from xme.xmetools.debugtools import debug_msg
 from nonebot.log import logger
 import bot_variables

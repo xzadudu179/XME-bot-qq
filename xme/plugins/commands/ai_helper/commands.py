@@ -333,6 +333,8 @@ def adjust_credits(session, user, args=None):
     if not args[0].isdigit():
         return get_message("plugins", __plugin_name__, "credits_usage")
     target = u.try_load(int(args[0]))
+    if target is None:
+        return get_message("plugins", __plugin_name__, "credits_usage")
     if len(args) == 1:
         return get_message("plugins", __plugin_name__, "credits_view",
                            qq=str(target.id), extra=f"{credits.extra_credits(target):.2f}",

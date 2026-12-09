@@ -6,8 +6,9 @@ import config
 from nonebot.log import logger
 bot = nonebot.get_bot()
 
-@nonebot.scheduler.scheduled_job('cron', day='*')
+@nonebot.scheduler.scheduled_job('cron', hour='1')
 async def send_like():
+    """每天 1 点给好友点赞；避开 0 点的备份、报时与 /wife 高峰。"""
     for f in await bot.get_friend_list():
         logger.info(f"给 \"{f['nickname']}\" 点赞中")
         failed = True

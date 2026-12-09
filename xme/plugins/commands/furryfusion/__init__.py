@@ -78,7 +78,10 @@ async def render_timetable(u: User, events: list[FurEvent], cards_per_row: int =
     provider = get_provider()
     html_card = get_countdown_cards(events, u, provider, cards_per_row)
     width, height = render_size(events, cards_per_row)
-    msg = get_message("plugins", __plugin_name__, "countdown", image=(await image_msg(await get_html_image_async(html_card, height=height, width=width))))
+    image = await get_html_image_async(html_card, height=height, width=width)
+    # 卡片底色不透明，转 RGB 后 image_msg 才会走 JPEG；RGBA 会按 PNG 编码，
+    # 实测 960×11059 的图 PNG 编码约 7 秒（base64 6.8MB），JPEG 约 0.03 秒（文件 1.4MB）
+    msg = get_message("plugins", __plugin_name__, "countdown", image=(await image_msg(image.convert("RGB"))))
     return msg
 
 

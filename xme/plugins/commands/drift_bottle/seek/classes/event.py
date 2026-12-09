@@ -10,6 +10,7 @@ from xme.xmetools.typetools import use_attribute
 from nonebot import CommandSession
 from nonebot.log import logger
 from xme.xmetools.randtools import html_messy_string, messy_string
+from xme.xmetools.texttools import messy_string_keep_cq
 from character import get_message
 from xme.xmetools.msgtools import send_session_msg, aget_session_msg
 
@@ -323,7 +324,7 @@ class Event:
         decision_strs = [f'{i + 1}. {messy_string(random.choice(e["names"]), self.player.get_messy_rate())} {(messy_string(e.get("tip", ""), self.player.get_messy_rate())) if self.player.hardcore.value == 0 else "[???]"}' for i, e in enumerate(decisions)]
         decision_chunks = [decision_strs[i : i + 2] for i in range(0, len(decision_strs), 2)]
         decision_str = "\n".join(["\t".join(a) for a in decision_chunks])
-        event_desc = html_messy_string(event_desc, self.player.get_messy_rate(), html=False)
+        event_desc = messy_string_keep_cq(event_desc, self.player.get_messy_rate())
         if long:
             await send_session_msg(session, message_prefix, merge_long_msg=False)
             logger.info("即将发送的决策事件内容如下：" + get_message('plugins', __plugin_name__, command_name, 'decision_event', event_desc=event_desc, decision_descs=decision_str) + '\n' + get_message('plugins', __plugin_name__, command_name, 'get_decision'))
@@ -370,7 +371,10 @@ class Event:
         region_ch = ""
         if region_change is not None:
             region_ch = self.player.change_region(region_change, html=html)
-        event_desc = html_messy_string(event_desc, self.player.get_messy_rate(), html=html)
+        if html:
+            event_desc = html_messy_string(event_desc, self.player.get_messy_rate())
+        else:
+            event_desc = messy_string_keep_cq(event_desc, self.player.get_messy_rate())
         if not html:
             return get_message("plugins", __plugin_name__, command_name, 'normal_event_no_html', event_desc=event_desc, attr_change=attr_change, region_ch=region_ch, tool="(道具)" if is_tool else "").strip()
         return get_message("plugins", __plugin_name__, command_name, 'normal_event', event_desc=event_desc, attr_change=attr_change, region_ch=region_ch, tool="(道具)" if is_tool else "").strip()

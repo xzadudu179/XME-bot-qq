@@ -34,7 +34,7 @@ _UNCHANGED = object()
 
 
 def _parsed(raw):
-    """把库里的原始值解析成 Python 结构用于比较（JSON 列是字符串；解析失败原样返回）。"""
+    """把库里的原始值解析成 Python 结构用于比较。"""
     if isinstance(raw, str):
         try:
             return json.loads(raw)
@@ -44,8 +44,16 @@ def _parsed(raw):
 
 
 def _is_number(value) -> bool:
-    """是否为可参与增减的数值（bool 排除在外，它入库后是 int 但不该按增量处理）。"""
+    """是否为可参与增减的数值。"""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_valid_user_id(user_id) -> bool:
+    """是否为真实用户 id：QQ 号是正整数。
+
+    0 / 负数（未入库哨兵、爱发电占位）与 None 都不是真实用户，不能据此建号。
+    """
+    return isinstance(user_id, int) and not isinstance(user_id, bool) and user_id > 0
 
 
 # def is_galaxy_loaded():
@@ -124,6 +132,7 @@ class User:
             plugin_datas: dict | None = None, # 插件数据，比如 weather 保存用户位置之类的
             achievements: list | None = None,
             last_call_time: float | None = None,
+            save_register_time: bool = True,
         ):
         self.db_id: int = db_id
         self.id: int = user_id
@@ -155,20 +164,25 @@ class User:
         # debug_msg("dbid", self.db_id)
         # self.celestial_uid = celestial_uid
         # self.celestial = None
-        self.get_reg_time()
+        self.get_reg_time(save=save_register_time)
         # if reg_time == -1:
         #     self.plugin_datas["datas"] = {}
         #     self.plugin_datas["datas"]["register_time"] = time.time()
         #     self.save()
         # self.reg_time = self.plugin_datas["datas"]["register_time"]
 
-    def get_reg_time(self):
+    def get_reg_time(self, save: bool = True):
+        """返回注册时间；缺失时补上，save 为真时同时落库。
+
+        save=False 供启动检查等一次性实例使用：只补内存值，不产生新行。
+        """
         time_now = time.time()
         v: float | None = dicttools.get_value("datas", "register_time", search_dict=self.plugin_datas)
         if v is None:
             dicttools.set_value("datas", "register_time", search_dict=self.plugin_datas, set_method=lambda _: time_now)
             # self.reg_time = time_now
-            self.save()
+            if save:
+                self.save()
             return time_now
         return v
 
@@ -333,7 +347,7 @@ class User:
         return True
 
     def add_bonus(self, amount: int) -> bool:
-        """给奖金账户充值（拒绝负数；扣减走发放流程，不在这里做）。"""
+        """给奖金账户充值（>0）。"""
         amount = int(amount)
         if amount < 0:
             return False
@@ -351,9 +365,15 @@ class User:
 
     @staticmethod
     def load(id: int, create_default_user=True):
+        """按 user_id 加载用户；查无此人时按 create_default_user 决定是否创建默认用户。
+        非真实用户 id（None / 0 / 负数）直接返回 None。
+        """
+        if not _is_valid_user_id(id):
+            logger.warning(f"尝试加载非法用户 id {id!r}，已忽略")
+            return None
         c: User = DATABASE.load_class(select_keys=(id,), query='SELECT * FROM {table_name} WHERE user_id = ?', cl=User)
         if c is None and create_default_user:
-            debug_msg("创建一个新用户")
+            logger.info(f"创建一个新用户 {id}")
             return User(user_id=id)
         elif c is not None:
             c.get_reg_time()
@@ -366,7 +386,8 @@ class User:
             return None
         c: User = DATABASE.load_class(select_keys=(afdian_id,), query='SELECT * FROM {table_name} WHERE afdian_id = ?', cl=User)
         if c is None and create_default_user:
-            return User(user_id=-1)
+            # 占位对象没有真实 QQ
+            return User(user_id=-1, save_register_time=False)
         return c
 
     def save(self):
@@ -441,11 +462,11 @@ class User:
 
 
 def try_load(id):
-    u = User.load(id)
-    if u is None:
-        logger.info("没有用户，正在尝试创建新用户。")
-        u = User(id)
-    return u
+    """按 user_id 加载用户，不存在时创建默认用户；非法 id 返回 None。"""
+    if not _is_valid_user_id(id):
+        logger.warning(f"尝试加载非法用户 id {id!r}，已忽略")
+        return None
+    return User.load(id)
 
 def _read_counter(user: User, name: str) -> dict:
     """从库里读某计数器的最新值，没有该计数器时返回空 dict。
@@ -785,6 +806,9 @@ def using_user(save_data=False, id=0):
                 user_id = session.event.user_id
             debug_msg(user_id)
             user = try_load(user_id)
+            if user is None:
+                logger.warning(f"无法加载用户 {user_id!r}，跳过指令 {func.__name__}")
+                return None
             result = await func(session, user, *args, **kwargs)
             # debug_msg(f"result: {result}")
             if save_data and result:

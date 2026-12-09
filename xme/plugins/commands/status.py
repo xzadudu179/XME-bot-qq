@@ -12,6 +12,7 @@ from xme.plugins.commands.xme_user.classes import user
 from xme.plugins.commands.ai_helper.llm import balance as ai_balance
 from xme.xmetools.plugintools import PluginCallData
 from xme.xmetools.drawtools import generate_command_stats_charts
+from xme.xmetools import netmonitor
 
 from collections import defaultdict
 
@@ -118,6 +119,18 @@ async def _(session: CommandSession):
     save_to_path("data/bot_vars.json", vars)
     # user_datas = read_from_path("./data/users.json")
     user_count = len(user.User.get_users())
+    net_image_path = None
+    net_block = ""
+    try:
+        net_image_path = await asyncio.to_thread(netmonitor.render_chart)
+    except Exception:
+        net_image_path = None
+    if net_image_path is None:
+        try:
+            net_block = netmonitor.format_stats()
+        except Exception:
+            net_block = ""
+    net_image = await image_msg(net_image_path) if net_image_path else None
 
     # AI provider 余额段：只展示查到余额的 provider，未知家数附在总计后
     balance_msg = ""
@@ -158,19 +171,24 @@ async def _(session: CommandSession):
             )
             message += ("=== 当前 bot 状态 ===\n" + info
                         + f"\n===============\nBOT 记录了 {user_count:,} 位用户。"
-                        + balance_msg + "\n=== 功能统计 ===\n")
-            # 发送图片
+                        + balance_msg + net_block + "\n=== 功能统计 ===\n")
+            # 发送图片：指令统计图 + 网络流量图
+            images = await image_msg(image_path)
+            if net_image is not None:
+                images = images + net_image
             await send_session_msg(
-                session, message + (await image_msg(image_path)),
+                session, message + images,
                 tips=True
             )
         else:
             await send_session_msg(
-                session, message + "最近3个月无指令调用数据",
+                session, message + net_block + "最近3个月无指令调用数据"
+                + (net_image if net_image is not None else ""),
                 tips=True
             )
     else:
         await send_session_msg(
-            session, message + "无指令调用数据",
+            session, message + net_block + "无指令调用数据"
+            + (net_image if net_image is not None else ""),
             tips=True
         )

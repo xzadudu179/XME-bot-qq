@@ -148,6 +148,12 @@ def record_plugin_call(
     data.save()
     return data
 
+def record_user_call(user_id):
+    from xme.plugins.commands.xme_user.classes.user import User, try_load
+    user = try_load(user_id)
+    if user is not None:
+        user.record_call()
+
 def on_command(
     name: Union[str, CommandName_T],
     *,
@@ -231,8 +237,10 @@ def on_command(
                     pass
                 raise
             finally:
+                record_user_call(session.event.user_id)
                 _bump_active_sessions(cmd_name[0], -1)
                 if cmd_name[0] == "test":
+                    logger.warning("test 指令，不记录 plugin call")
                     return result
                 cost = time.monotonic() - start
                 record_plugin_call(

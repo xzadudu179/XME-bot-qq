@@ -59,7 +59,11 @@ def settle_split(credits_split: dict) -> dict[str, float]:
     lefts: dict[str, float] = {}
     for split_id, amount in credits_split.items():
         uid = int(split_id)
+        user = u.try_load(uid)
+        if user is None:
+            # 非法 uid 不建号也不结算，避免脏数据扩散到账本
+            continue
         # if uid in config.SUPERUSERS:
             # continue
-        lefts[split_id] = settle_credits(u.try_load(uid), amount)
+        lefts[split_id] = settle_credits(user, amount)
     return lefts

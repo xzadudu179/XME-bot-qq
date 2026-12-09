@@ -30,7 +30,6 @@ async def _(bot: NoneBot, event: aiocqhttp.Event, _: PluginManager):
     color_num_str = raw_msg.split("#")[-1]
     if not raw_msg.startswith("#") or len(color_num_str) not in [3, 6]:
         return
-    # 只接受 3/6 位十六进制：色值会拼进落盘文件名，杜绝其他字符混入路径
     if not re.fullmatch(r"[0-9A-F]+", color_num_str):
         return
     if len(color_num_str) == 3:

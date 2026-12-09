@@ -26,7 +26,7 @@ CONTEXT_TOKEN_CHARS = 1.6
 # 压缩时保留的最新的记录条数（其余压缩进摘要）
 CONTEXT_KEEP_RECENT = 20
 # 摘要最大长度（传给 ai_configs 里 memory 提示词的 {max_length}）
-COMPRESS_MAX_LENGTH = 4000
+COMPRESS_MAX_LENGTH = 20000
 
 # 思路笔记：轮末把本轮 reasoning 提炼成短笔记随条目入历史、下轮注入上下文
 # 想要彻底关闭：把 THINKING_NOTE_ENABLED 设为 False（不做提炼调用，历史条目不带 thinking 字段）

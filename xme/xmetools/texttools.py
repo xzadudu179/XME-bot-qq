@@ -29,13 +29,40 @@ def t2s(text):
     cc = OpenCC('t2s')
     return cc.convert(text)
 
+# 消息里一个完整的 CQ 码段（到最近的 ] 为止），切分时保留分隔符
+CQ_CODE_PATTERN = re.compile(r"(\[CQ:[^\]]*\])")
+
+
 def strip_cq(text: str) -> str:
     """去掉文本里的 CQ 码段（图片/文件/表情/at 等），只留纯文本。
 
     风控只应分析真实文本：CQ 段（尤其 base64 内联图）对文本风控没有意义，
     还会让请求体积暴涨（超长文本会被切成几十个分块）导致风控返回空结果。
     """
-    return re.sub(r"\[CQ:[^\]]*\]", "", text or "")
+    return CQ_CODE_PATTERN.sub("", text or "")
+
+
+def messy_string_keep_cq(text: str, temperature: float = 50) -> str:
+    """对文本做混乱处理，但 CQ 码段原样保留。
+
+    CQ 码（尤其 base64 内联图片）里插入乱码会让 OneBot 无法再解析成消息段，
+    整条消息退化成超长纯文本；这里按 CQ 码切段，只混乱文本部分，
+    CQ 码按原顺序拼回。
+
+    Args:
+        text (str): 输入文本，可以包含 CQ 码
+        temperature (float): 混乱程度 (0 ~ 100)
+
+    Returns:
+        str: 混乱后的文本
+    """
+    from .randtools import messy_string
+    parts = CQ_CODE_PATTERN.split(text or "")
+    # 带捕获组切分：偶数下标是文本，奇数下标是 CQ 码
+    return "".join(
+        part if i % 2 else messy_string(part, temperature)
+        for i, part in enumerate(parts)
+    )
 
 
 # 内容型 CQ 段（转发时保留）：图片与各类表情（face/emoji 为传统表情，

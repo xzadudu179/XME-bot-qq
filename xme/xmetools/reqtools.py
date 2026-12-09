@@ -1,6 +1,7 @@
 import functools
 import hashlib
 import socket
+import time
 from pathlib import Path
 
 import aiohttp
@@ -13,6 +14,7 @@ from keys import GLM_API_KEY
 from nonebot.log import logger
 import os
 from config import USE_PROXY, HTTP_PORT
+from xme.xmetools import netmonitor
 
 # 统一代理地址（USE_PROXY 时指向本地代理端口）。
 # 注意：aiohttp 默认 trust_env=False，不读 HTTP_PROXY/HTTPS_PROXY 环境变量，
@@ -36,11 +38,23 @@ async def fetch_data_post(url, json, *args, **kwargs):
     # GLM 系接口（阅读/风控等）响应偏慢，默认总超时 120s；调用方可经 timeout 覆盖
     kwargs.setdefault("timeout", aiohttp.ClientTimeout(total=120))
     try:
+        up_bytes = netmonitor.estimate_bytes(json)
+    except Exception:
+        up_bytes = 0
+    started = time.perf_counter()
+    try:
         async with aiohttp.ClientSession() as aiosession:
             async with aiosession.post(url, *args, **kwargs, json=json) as response:
+                content_length = response.content_length or 0
                 data = await response.json()
+                netmonitor.record_http(
+                    url, time.perf_counter() - started,
+                    down_bytes=content_length,
+                    up_bytes=up_bytes,
+                )
                 return data
     except Exception as e:
+        netmonitor.record_http(url, time.perf_counter() - started, success=False)
         logger.exception(e)
         raise
 
@@ -83,24 +97,34 @@ async def glm_api_request(path: str, method: str = "POST", timeout: float | None
 async def fetch_data(url, response_type="json", raise_error=False, **args):
     # 缺省 30s 总超时：不传 timeout 时 aiohttp 默认 5 分钟，慢端点会拖住整个会话
     args.setdefault("timeout", aiohttp.ClientTimeout(total=30))
-    async with aiohttp.ClientSession() as aiosession:
-        async with aiosession.get(url, **args) as response:
-            if raise_error:
-                response.raise_for_status()
-            match response_type:
-                case "json":
-                    data = await response.json()
+    started = time.perf_counter()
+    try:
+        async with aiohttp.ClientSession() as aiosession:
+            async with aiosession.get(url, **args) as response:
+                if raise_error:
+                    response.raise_for_status()
+                content_length = response.content_length or 0
+                match response_type:
+                    case "json":
+                        data = await response.json()
 
-                case "text":
-                    data = await response.text()
+                    case "text":
+                        data = await response.text()
 
-                case "byte":
-                    data = await response.read()
-                case _:
-                    raise ValueError(
-                        "返回类型只能是 json, byte 或 text"
-                    )
-            return data
+                    case "byte":
+                        data = await response.read()
+                    case _:
+                        raise ValueError(
+                            "返回类型只能是 json, byte 或 text"
+                        )
+                netmonitor.record_http(
+                    url, time.perf_counter() - started,
+                    down_bytes=len(data) if response_type == "byte" else content_length,
+                )
+                return data
+    except Exception:
+        netmonitor.record_http(url, time.perf_counter() - started, success=False)
+        raise
 
 def assert_public_http_url(url: str) -> dict[str, list[str]]:
     """SSRF 防护：校验 http(s) URL 的主机不是本机/内网/链路本地/保留地址。
@@ -215,10 +239,17 @@ async def fetch_file_stream(url: str, *, max_size: int = 20 * 1024 * 1024, timeo
     不会把超大文件整个读进内存。返回 (内容 bytes, Content-Type 字符串)。
     proxy: 默认取 config 的 PROXY_URL（USE_PROXY 时）；显式传 None 强制直连。
     """
+    started = time.perf_counter()
     chunks: list[bytes] = []
-    content_type = await _fetch_stream_into(
-        url, chunks.append, max_size=max_size, timeout=timeout, headers=headers, proxy=proxy)
-    return b"".join(chunks), content_type
+    try:
+        content_type = await _fetch_stream_into(
+            url, chunks.append, max_size=max_size, timeout=timeout, headers=headers, proxy=proxy)
+        data = b"".join(chunks)
+    except Exception:
+        netmonitor.record_http(url, time.perf_counter() - started, success=False)
+        raise
+    netmonitor.record_http(url, time.perf_counter() - started, down_bytes=len(data))
+    return data, content_type
 
 
 async def fetch_file_to_path(url: str, dest: Path, *, max_size: int = 200 * 1024 * 1024,
@@ -240,12 +271,15 @@ async def fetch_file_to_path(url: str, dest: Path, *, max_size: int = 200 * 1024
         digest.update(chunk)
         f.write(chunk)
 
+    started = time.perf_counter()
     try:
         with open(part, "wb") as f:
             content_type = await _fetch_stream_into(
                 url, sink, max_size=max_size, timeout=timeout, headers=headers, proxy=proxy)
         os.replace(part, dest)
     except BaseException:
+        netmonitor.record_http(url, time.perf_counter() - started, success=False)
         part.unlink(missing_ok=True)
         raise
+    netmonitor.record_http(url, time.perf_counter() - started, down_bytes=size)
     return size, content_type, digest.hexdigest()

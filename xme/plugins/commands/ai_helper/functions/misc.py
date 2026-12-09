@@ -71,6 +71,8 @@ async def ask_user(prompt: str, session, timeout: int = 120, agent=None):
             reply = await aget_arg_with_timeout(session, timeout_secs=timeout, prompt=ask_prompt)
             if reply is None:
                 break   # 超时：不再反复提问
+            if reply == "stop":
+                return "[用户表示刚才的消息不是要回答这个问题，已取消本次提问]"
             # 提取回复中的图片（reply 是含 CQ 码的字符串），文本部分换成占位符：
             # 图片经 ImageToolResult 直注入视觉输入，风控只审剥图后的文本
             image_objects, cq_matches = await safe_get_images(session.bot, reply)

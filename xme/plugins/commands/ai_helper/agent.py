@@ -1380,20 +1380,19 @@ class AIHelper:
             )
             return False, {}, {}, 0
         try:
+            is_bot_msg = False
             ans = result.text or ""
-            # 空回复兜底：模型可能被安全策略拦截（finish_reason=sensitive）或未产出文本，
-            # 直接送空内容会导致用户端"什么都没收到"，这里显式告知原因与建议
             if not ans.strip():
                 reason = result.finish_reason or "未知"
                 ai_logger.warning(
                     f"模型未返回文本内容：finish_reason={reason}，"
                     f"usage={result.usage}，tool_calls={len(result.tool_calls)}")
                 ans = get_message("plugins", __plugin_name__, "empty_reply", reason=reason)
+                is_bot_msg = True
 
             ai_logger.info(
                 f"AI 返回了以下 response：{result}"
             )
-            # 正常结束：直接结算（幂等），入口不再二次落账
             tokens_use_dict = self.settle_once()
             credits_use = tokens_use_dict["credits_use"]
             credits_split = tokens_use_dict["credits_split"]
@@ -1407,18 +1406,20 @@ class AIHelper:
                 "messages": self.pending_messages, "prefix": prefix,
                 "history_compressed": compressed, "talk_secs": self.spent_secs.get_timer_value(),
                 "context_limit": self.model_entry.get("context_limit") or CONTEXT_LIMIT_DEFAULT,
+                "is_bot_msg": is_bot_msg,
             }
             # 回复风控（strictness=4：只有 REJECT/HIGH 级别会被拦下；返回 dict，取 result 判断）
             if not (await is_text_can_send(session, ans, 4))["result"]:
                 return "这个话题好像不是很合适呢...我们换个话题聊吧。（本次对话不记录历史）", tokens_use_dict, messages_dict, 0
-            build_history(
-                user=user,
-                ask=asks[-1].get("text", text) if asks else text,
-                ans=ans,
-                agent=self,
-                asks=asks,
-                thinking_note=await self._distill_thinking(),
-            )
+            if not is_bot_msg:
+                build_history(
+                    user=user,
+                    ask=asks[-1].get("text", text) if asks else text,
+                    ans=ans,
+                    agent=self,
+                    asks=asks,
+                    thinking_note=await self._distill_thinking(),
+                )
             return ans, tokens_use_dict, messages_dict, tool_call_times
         except AttributeError as ex:
             ai_logger.error(f"attribute 错误: {ex}")

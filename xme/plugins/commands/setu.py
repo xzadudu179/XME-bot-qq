@@ -6,7 +6,7 @@ from xme.xmetools.doctools import CommandDoc
 # from xme.xmetools.debugtools import debug_msg
 from nonebot.log import logger
 import random
-from xme.xmetools.msgtools import send_session_msg
+from xme.xmetools.msgtools import send_session_msg, gif_msg
 random.seed()
 
 alias = ["涩图", "setu", "色图" ]
@@ -26,7 +26,8 @@ PATH_179 = r"./data/images/179"
 @on_command(__plugin_name__, aliases=alias, only_to_me=False, permission=lambda _: True)
 async def setu(session: CommandSession):
     image_name = "彩虹蟑螂"
-    image = "[CQ:image,file=https://image.179.life/images/rainbow_cockroach.gif]"
+    # image = "[CQ:image,file=https://image.179.life/images/rainbow_cockroach.gif]"
+    image = await gif_msg("./static/img/rainbow_cockroach.gif")
     await send_session_msg(session, get_message("plugins", __plugin_name__, 'not_setu_msg', image_name=image_name, image=image), tips=True)
     # await send_msg(session, "哪有涩图，XME找不到涩图呜，但是有彩虹蟑螂！\n[CQ:image,file=https://image.179.life/images/rainbow_cockroach.gif]")
 

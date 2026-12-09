@@ -475,11 +475,6 @@ async def _(session: CommandSession, user: u.User):
             return False
     try:
         ai_session = storage.ai_session
-        # 注意："正在使用 X 模型" 提示改为在 talk 内、模型确定（话题路由/媒体切换）之后发送，
-        # 这样显示的是本轮真正使用的模型
-        # 默认模型动态分配（集中判断）
-        # 动态分配介入条件：
-        #   开关开启，且（本次显式要求 auto，或 本次没指定模型且用户默认没指定具体模型）
         routing_allowed = (bool(constants.LLM_TOPIC_ROUTING_ENABLED)
                            and (auto_requested
                                 or (args.model is None and allows_auto_model(user))))
@@ -492,6 +487,7 @@ async def _(session: CommandSession, user: u.User):
         prefix = messages_dict["prefix"]
         history_compressed = messages_dict['history_compressed']
         secs = messages_dict['talk_secs']
+        is_bot_msg = messages_dict['is_bot_msg']
         if history_compressed > 0:
             prefix = prefix + f"上下文已压缩，使用 {history_compressed} 字\n"
         credits_use = tokens_use_dict["credits_use"]
@@ -509,35 +505,42 @@ async def _(session: CommandSession, user: u.User):
         summary, _, normals = history.split(user_history)
         context_limit = messages_dict.get("context_limit") or CONTEXT_LIMIT_DEFAULT
         context_tokens = estimate_context_tokens(summary, normals)
-        # 插入模式下全部用量在参与者间均摊，逐人结算（本周额度封顶 + 自存 credits 扣透支；超管跳过）
-        # 结算已在 user_talk 内完成（settle_once，幂等）：这里只读余额展示
         lefts = tokens_use_dict.get("lefts") or {}
         credits_left_now = lefts.get(str(user.id), credits.ai_credits_left(user))
-        send_msg = get_message(
-            "plugins",
-            __plugin_name__,
-            'talk_result',
-            talk=message,
-            tokens_left_now=f"{credits_left_now:,.2f}".rstrip('0').rstrip('.')
-            if not superuser_mode
-            else "∞",
-            talk_time=secs_to_ymdh(secs),
-            tool_call_times=tool_call_times,
-            cached=f"{cached_perc:,.2f}".rstrip('0').rstrip('.'),
-            tokens=f"{total:,.2f}".rstrip('0').rstrip('.'),
-            credits=f"{credits_use:,.2f}".rstrip('0').rstrip('.'),
-            history_used=f"{context_tokens / context_limit:.2%}",
-            prefix=prefix
-        )
-        # ai_logger.info(f"send msg {send_msg}")
-        # moderation_result = await is_text_can_send(session, send_msg, 4)
-        # can_send = moderation_result["result"]
-        # reason = moderation_result["reason"]
-        # if not can_send:
-            # await send_session_msg(session, get_message("config", "moderation_danger_send", reason=reason))
-            # return False
-        # ---------
-
+        if not is_bot_msg:
+            send_msg = get_message(
+                "plugins",
+                __plugin_name__,
+                'talk_result',
+                talk=message,
+                tokens_left_now=f"{credits_left_now:,.2f}".rstrip('0').rstrip('.')
+                if not superuser_mode
+                else "∞",
+                talk_time=secs_to_ymdh(secs),
+                tool_call_times=tool_call_times,
+                cached=f"{cached_perc:,.2f}".rstrip('0').rstrip('.'),
+                tokens=f"{total:,.2f}".rstrip('0').rstrip('.'),
+                credits=f"{credits_use:,.2f}".rstrip('0').rstrip('.'),
+                history_used=f"{context_tokens / context_limit:.2%}",
+                prefix=prefix
+            )
+        else:
+            send_msg = get_message(
+                "plugins",
+                __plugin_name__,
+                'talk_result_bot',
+                content=message,
+                tokens_left_now=f"{credits_left_now:,.2f}".rstrip('0').rstrip('.')
+                if not superuser_mode
+                else "∞",
+                talk_time=secs_to_ymdh(secs),
+                tool_call_times=tool_call_times,
+                cached=f"{cached_perc:,.2f}".rstrip('0').rstrip('.'),
+                tokens=f"{total:,.2f}".rstrip('0').rstrip('.'),
+                credits=f"{credits_use:,.2f}".rstrip('0').rstrip('.'),
+                history_used=f"{context_tokens / context_limit:.2%}",
+                prefix=prefix
+            )
         await send_session_msg(
             session,
             send_msg, tips=True
@@ -545,7 +548,6 @@ async def _(session: CommandSession, user: u.User):
         # user.update()
         return True
     except Exception:
-        # 注意：logging 的格式串必须带 %s 占位符，否则整条记录会被丢弃（静默无日志）
         detail = format_exc()
         ai_logger.error(f"AI 调用错误：{detail}")   # 完整栈只进日志
         # 发给用户的只保留异常类型与首行（完整 traceback 几十行，体验很差）
@@ -629,8 +631,6 @@ async def talk(session, text, user: u.User, model: str, ai_session=history.DEFAU
         # 取消分两类：
         # - /ai stop 主动取消：清快照 + 结算 + 中断文案（用户明确不要继续了）；
         # - 外部取消（Ctrl+C 重启等进程退出）：保留快照供重启后 /ai --continue 恢复，
-        #   不在此结算（恢复后的轮次会带上快照里的 token 计数一并结算，避免重复计费）；
-        #   此时协议端大概率已随进程退出，通知发不出去就静默放弃。
         user_stopped = aistop.stop_requested(session.event.group_id, user.id)
         if user_stopped:
             clear_snapshot(user.id)

@@ -56,7 +56,7 @@ command_name = 'throw'
 async def _(session: CommandSession, user):
     MAX_LENGTH = 500
     MAX_LINES = 20
-    MAX_IMAGES = 3
+    MAX_IMAGES = 5
 
     arg = remove_invisible(session.current_arg.strip())
     logger.info(f"arg is {arg}")
@@ -162,7 +162,7 @@ async def _(session: CommandSession, user):
     image_len = image_len / 50 * 30
     logger.info(f"args {formatted_arg} image_len {image_len}")
     if len(formatted_arg) + image_len > MAX_LENGTH:
-        await send_session_msg(session, get_message("plugins", __plugin_name__, "content_too_many", max_length=MAX_LENGTH, text_len=len(formatted_arg) + image_len))
+        await send_session_msg(session, get_message("plugins", __plugin_name__, "content_too_many", max_length=MAX_LENGTH, text_len=len(formatted_arg), img_tip=f"(图片占 {image_len})" if image_len > 0 else ""))
         return False
     if arg.count('\n') >= MAX_LINES or arg.count('\r') >= MAX_LINES:
         await send_session_msg(session, get_message("plugins", __plugin_name__, "lines_too_many", max_lines=MAX_LINES))

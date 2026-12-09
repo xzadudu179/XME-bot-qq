@@ -145,6 +145,19 @@ def bot_init():
     # 启动时显式检测并迁移所有数据库表结构（字段减少/增加自动重建表）
     init_all_databases()
 
+    init_netmonitor()
+
+
+def init_netmonitor():
+    """启用网络统计：加载历史数据并给 OneBot API 入口套统计，失败不影响启动。"""
+    try:
+        from xme.xmetools import netmonitor
+        netmonitor.init()
+        netmonitor.install_api_monitor(nonebot.get_bot())
+        logger.info("网络统计已启用")
+    except Exception as ex:
+        logger.warning(f"网络统计启用失败（不影响运行）: {ex}")
+
 
 def sync_cloudflared_ingress():
     """把仓库里的 cloudflared 配置同步到线上（deploy/cloudflared/config.yml 为唯一来源）。
@@ -169,16 +182,16 @@ def init_all_databases():
     from xme.xmetools.plugintools import PluginCallData
     from xme.plugins.commands.drift_bottle import DriftBottle
 
-    # (模型类, 用于推导字段的最小实例构造参数)
+    # (模型类, 用于推导字段的最小实例构造参数, 额外关键字参数)
     models = [
-        (User, (0,)),
-        (PluginCallData, (0, 0, 0, 0, 0, 0)),
-        (DriftBottle, ()),
+        (User, (0,), {"save_register_time": False}),
+        (PluginCallData, (0, 0, 0, 0, 0, 0), {}),
+        (DriftBottle, (), {}),
     ]
     checked = 0
-    for cls, args in models:
+    for cls, args, kwargs in models:
         try:
-            instance = cls(*args)
+            instance = cls(*args, **kwargs)
             DATABASE.create_class_table(instance)
             checked += 1
             logger.info(f"数据库表 {cls.get_table_name()} 结构检查完成")
